@@ -27,6 +27,7 @@ export type Database = {
           user_id: string
           website: string | null
         }
+        ComputedFields: never
         Insert: {
           avatar_url?: string | null
           bio?: string | null
@@ -67,6 +68,7 @@ export type Database = {
           topic: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           date: string
@@ -105,6 +107,7 @@ export type Database = {
           user_id: string
           weekly_goal: number
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -138,6 +141,7 @@ export type Database = {
           user_id: string
           weekly_goal: number
         }
+        ComputedFields: never
         Insert: {
           color?: string
           created_at?: string
@@ -173,6 +177,7 @@ export type Database = {
           text: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           completed?: boolean
           created_at?: string
