@@ -13,6 +13,84 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | null>(null);
 
+function asNonEmptyString(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
+function getSocialDisplayName(user: User): string | null {
+  const metadata = user.user_metadata ?? {};
+
+  for (const value of [metadata.full_name, metadata.name, metadata.display_name]) {
+    const text = asNonEmptyString(value);
+    if (text) return text;
+
+    if (typeof value === 'object' && value !== null) {
+      const nameParts = value as Record<string, unknown>;
+      const givenName = asNonEmptyString(nameParts.givenName)
+        ?? asNonEmptyString(nameParts.firstName)
+        ?? asNonEmptyString(nameParts.given_name);
+      const familyName = asNonEmptyString(nameParts.familyName)
+        ?? asNonEmptyString(nameParts.lastName)
+        ?? asNonEmptyString(nameParts.family_name);
+      const combinedName = [givenName, familyName].filter(Boolean).join(' ');
+      if (combinedName) return combinedName;
+    }
+  }
+
+  const givenName = asNonEmptyString(metadata.given_name);
+  const familyName = asNonEmptyString(metadata.family_name);
+  return [givenName, familyName].filter(Boolean).join(' ') || null;
+}
+
+async function syncSocialProfile(user: User) {
+  const provider = user.app_metadata?.provider;
+  const hasSocialIdentity = provider === 'google'
+    || provider === 'apple'
+    || user.identities?.some((identity) => identity.provider === 'google' || identity.provider === 'apple');
+
+  if (!hasSocialIdentity) return;
+
+  const metadata = user.user_metadata ?? {};
+  const displayName = getSocialDisplayName(user);
+  const avatarUrl = asNonEmptyString(metadata.avatar_url) ?? asNonEmptyString(metadata.picture);
+  const { data: existingProfile, error: readError } = await supabase
+    .from('profiles')
+    .select('display_name, avatar_url')
+    .eq('user_id', user.id)
+    .maybeSingle();
+
+  if (readError) {
+    console.error('Could not read the signed-in profile:', readError.message);
+    return;
+  }
+
+  const currentName = existingProfile?.display_name?.trim();
+  const profileUpdate: {
+    user_id: string;
+    email: string | null;
+    display_name?: string;
+    avatar_url?: string;
+  } = {
+    user_id: user.id,
+    email: user.email ?? null,
+  };
+
+  if (displayName && (!currentName || currentName === user.email)) {
+    profileUpdate.display_name = displayName;
+  }
+  if (avatarUrl && !existingProfile?.avatar_url) {
+    profileUpdate.avatar_url = avatarUrl;
+  }
+
+  const { error: writeError } = await supabase
+    .from('profiles')
+    .upsert(profileUpdate, { onConflict: 'user_id' });
+
+  if (writeError) {
+    console.error('Could not save the signed-in profile:', writeError.message);
+  }
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [session, setSession] = useState<Session | null>(null);
@@ -47,6 +125,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       subscription.unsubscribe();
     };
   }, []);
+
+  useEffect(() => {
+    if (user) void syncSocialProfile(user);
+  }, [user]);
 
   const signUp = async (email: string, password: string, displayName?: string) => {
     const { error } = await supabase.auth.signUp({
